@@ -643,6 +643,7 @@ All tests run offline, with no GPU and no simulator, in well under a minute.
 | `experiment/remote_smoke.yaml` | The smoke run with the backbone served over HTTP | Proves the client–server path before a real model is used |
 | `analyzers/field.yaml` | Which scene analyzers the vision container runs | Kept apart from experiment configs, so editing it never changes a result's hash |
 | `arm_policy/svla_so101_red_cube.yaml`, `xvla_so101_red_cube.yaml` | The two arm policies: checkpoint, revision, camera slots, joint units, uncertainty map | A model is swapped by naming another spec; not experiment configs, never in a hash |
+| `real_arm/carma_follower.yaml` | The real SO-101 follower: port, calibration id, camera, rate, per-command step limit, joint limits, episode length | Every limit on the real arm in one reviewed place; read by `scripts/run_real_arm.py` |
 
 ### `config/` and `experiments/`: camera calibration and evidence
 
@@ -665,6 +666,7 @@ All tests run offline, with no GPU and no simulator, in well under a minute.
 | `mic_mqtt.py` | Records speech from a PC microphone and sends each clip to the broker | Operator speech without the headset |
 | `policy_server.py` | Serves a policy over HTTP: `echo` for navigation, `smolvla` or `xvla` for the arm | The other end of `backbone/remote.py` and of `carma_vla` |
 | `arm_policy.py` | Loads SmolVLA or X-VLA through LeRobot from a spec in `configs/arm_policy/` and answers with arm chunks | The model behind `--policy smolvla` / `xvla`; torch-free parts are unit-tested |
+| `run_real_arm.py` | Runs SmolVLA or X-VLA on the real follower: dry run with the torque off by default, `--execute` to move, step and joint limits, return to the start pose, a log of every command | The path from a trained model to the physical arm; its safety logic is unit-tested without hardware |
 | `benchmark_arm_policies.py` | Feeds recorded SO-101 episodes to every arm policy server and scores their chunks | The SmolVLA-against-X-VLA comparison |
 | `stereo_depth.py` | Live depth preview and point cloud from the stereo camera | Shows the depth the robot will see |
 | `calibrate_stereo.py` | Fits the depth calibration from tape-measured distances | Produces `config/stereo_3dusb.json` |

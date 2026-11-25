@@ -44,8 +44,9 @@ Chosen versions, all exact:
 | ffmpeg | 7.1.1 | conda-forge |
 | torch / torchvision | 2.10.0+cu128 / 0.25.0+cu128 | download.pytorch.org/whl/cu128 |
 | torchcodec | 0.10.0 (the release matched to torch 2.10) | PyPI |
-| lerobot | 0.6.1, extras `smolvla,training` | PyPI |
+| lerobot | 0.6.1, extras `smolvla,training,feetech` | PyPI |
 | transformers | 5.5.4 (pulled in by the `smolvla` extra) | PyPI |
+| feetech-servo-sdk, pyserial | 1.0.0, 3.5 (the `feetech` extra: the SO-101's servo driver, for `scripts/run_real_arm.py`) | PyPI |
 
 CUDA 12.8 wheels need NVIDIA driver >= 570; this machine has 595.95.
 

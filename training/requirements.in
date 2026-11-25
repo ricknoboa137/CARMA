@@ -8,6 +8,10 @@
 torch==2.10.0+cu128
 torchvision==0.25.0+cu128
 torchcodec==0.10.0
-lerobot[smolvla,training]==0.6.1
+# feetech: the SO-101 follower's servo driver, so scripts/run_real_arm.py can run a
+# policy on the GPU and drive the real arm from one process. Pulls feetech-servo-sdk
+# (Unlicense), pyserial (BSD), deepdiff and orderly-set (MIT); pinned in the lock to
+# the versions the lerobot env uses with this arm.
+lerobot[smolvla,training,feetech]==0.6.1
 # scripts/policy_server.py imports carma.backbone, whose remote client logs with structlog.
 structlog==24.4.0

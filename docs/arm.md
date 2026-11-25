@@ -182,11 +182,78 @@ and moving each joint through its range during calibration.
 ```bash
 lerobot-find-port
 lerobot-setup-motors --robot.type=so101_follower --robot.port=<port>
-lerobot-calibrate --robot.type=so101_follower --robot.port=<port> --robot.id=carma_arm
+lerobot-calibrate --robot.type=so101_follower --robot.port=<port> --robot.id=carma_follower
 ```
 
+The assembled follower is calibrated as `carma_follower` on COM6 (2026-11-24).
 LeRobot is not a dependency of the `carma` library, and nothing in `src/`
 imports it.
+
+## Running a policy on the real arm
+
+`scripts/run_real_arm.py` runs SmolVLA or X-VLA on the follower: the policy
+on the GPU, the arm through LeRobot, in one process of the `carma-train`
+environment (its lock includes LeRobot's servo driver). Everything about the
+arm, from port and calibration id to rate, step limit, joint limits and
+episode length, is in `configs/real_arm/carma_follower.yaml`.
+
+Once, the checkpoints (about 2.9 GB, Apache-2.0, pinned):
+
+```powershell
+$py = "$env:USERPROFILE\anaconda3\envs\carma-train\python.exe"
+& $py scripts/fetch_training_assets.py smolvlm2-500m-video-instruct
+& $py scripts/fetch_training_assets.py bart-large-tokenizer
+& $py scripts/fetch_training_assets.py svla_so101_red_cube
+& $py scripts/fetch_training_assets.py xvla_so101_red_cube
+```
+
+Each run, from the repository root, with the arm in its rest pose:
+
+```powershell
+$env:PYTHONPATH = "src"; $env:HF_HUB_OFFLINE = "1"; $env:PYTHONUTF8 = "1"
+# 1. Dry run: torque OFF, the arm is limp and never moves by itself. Move it by
+#    hand and watch the predicted targets follow the pose.
+& $py scripts/run_real_arm.py --spec configs/arm_policy/svla_so101_red_cube.yaml
+# 2. Execute, short: the arm follows the policy for 10 s, then returns.
+& $py scripts/run_real_arm.py --spec configs/arm_policy/svla_so101_red_cube.yaml --execute --seconds 10
+```
+
+X-VLA is the same with `configs/arm_policy/xvla_so101_red_cube.yaml`. Ctrl+C
+stops a run at once: the arm goes back to its start pose over 4 s, and the
+torque is released after a 3 s warning, so support the arm. A run also stops
+on a slow inference, a failed camera or servo read, or at `episode_s`.
+
+**Limits.** Each command moves each joint at most `max_step` units (3, about
+2.7 deg at 30 Hz, roughly 80 deg/s) from the last one and stays inside the
+config's joint limits, a margin inside the calibrated range; LeRobot's own
+`max_relative_target` applies on top, and LeRobot already runs the gripper at
+half torque. Narrow a joint's limits in the config to keep the arm off the
+table or the platform. `tests/test_real_arm.py` checks that no command, however
+far the policy asks, jumps or leaves the limits, that the arm ends where it
+started, and that a dry run commands nothing.
+
+**Units.** The runner drives LeRobot with `use_degrees=False`: -100..100
+across each joint's calibrated range, gripper 0..100, the units the red-cube
+checkpoints were trained in. LeRobot's default is degrees, which the bring-up
+scripts use; a policy fed degrees would be wrong by a joint-dependent factor.
+Record any future dataset with `use_degrees=False` as well.
+
+**Cameras.** Only the stereo camera on the gripper is used. Its left eye feeds
+each model's gripper-camera slot; the top-camera slot both checkpoints were
+also trained with is left out, which both models handle by masking it. The
+checkpoints were also trained on someone else's arm and workspace. So the
+first runs test the path: camera, units, timing and limits on real hardware,
+not the task. Fine-tuning on episodes recorded on this arm, with this camera
+layout, is the step that can make it pick the cube; it needs the leader arm
+for teleoperation.
+
+Measured without the arm (2026-11-25, both real checkpoints on the GPU, a
+stand-in arm and a still frame): SmolVLA answers in about 0.5 s and X-VLA in
+about 0.2 s per chunk of 25 commands; every logged command moved at most 3
+units and stayed inside the limits, while the policies asked for up to 39
+units at once. Each run logs every command to
+`runs/real_arm/<time>_<kind>_<mode>/steps.jsonl`, with a left-eye frame each
+second and `header.json` naming the spec, the model revision and the commit.
 
 ## Driven by a VLA
 

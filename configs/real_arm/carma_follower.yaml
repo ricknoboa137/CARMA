@@ -1,0 +1,50 @@
+# The real SO-101 follower, as scripts/run_real_arm.py connects to it and limits it.
+# Not an experiment config: never part of a config hash. See docs/arm.md, "Running a
+# policy on the real arm".
+
+robot:
+  # The bus-servo adapter's serial port (lerobot-find-port).
+  port: COM6
+  # LeRobot calibration id: ~/.cache/huggingface/lerobot/calibration/robots/so_follower/<id>.json
+  id: carma_follower
+
+# The 3D USB stereo camera on the gripper bracket: one side-by-side frame, split
+# into left and right eyes. The left eye feeds the policies' gripper camera.
+camera:
+  index: 1
+  width: 1280
+  height: 480
+  # Mounted with the USB edge down, the image comes out upside down: rotating the
+  # whole frame 180 deg also swaps the eyes back (see the bracket's README).
+  rotate_180: false
+
+# Commands go out at the policies' training rate.
+rate_hz: 30.0
+
+# The most any joint's command may change from one command to the next, in LeRobot's
+# normalised units (-100..100 across a joint's calibrated range, about 0.9 deg per
+# unit on the body joints; gripper 0..100). 3 units at 30 Hz is about 80 deg/s,
+# slower than the joints' top speed. Also passed to LeRobot as max_relative_target.
+max_step: 3.0
+
+# Command limits, normalised units. The full calibrated range is -100..100 (gripper
+# 0..100); these keep a margin from the ends. Narrow a joint here to keep the arm
+# clear of the platform or the table.
+limits:
+  shoulder_pan: [-90.0, 90.0]
+  shoulder_lift: [-95.0, 95.0]
+  elbow_flex: [-95.0, 95.0]
+  wrist_flex: [-95.0, 95.0]
+  wrist_roll: [-95.0, 95.0]
+  gripper: [0.0, 95.0]
+
+# An episode ends after this long, whatever the policy does.
+episode_s: 30.0
+
+# If one inference takes longer than this, the arm holds and the run stops.
+inference_timeout_s: 3.0
+
+# At the end, or on Ctrl+C, the arm goes back to the pose it started in over this
+# long, then the torque is released after a warning.
+return_s: 4.0
+release_warning_s: 3.0
