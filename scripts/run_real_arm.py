@@ -42,6 +42,7 @@ import json
 import math
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
@@ -61,6 +62,8 @@ DEFAULT_ARM_CONFIG = Path("configs/real_arm/carma_follower.yaml")
 DEFAULT_INSTRUCTION = "Pick the red cube"
 # Camera indices tried when the arm config says ``index: auto``.
 CAMERA_SCAN = 6
+# A camera frame older than this ends the run.
+CAMERA_STALE_S = 0.5
 # The joints LeRobot's SO-101 follower drives, in the policies' order.
 JOINTS = ("shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll", "gripper")
 
@@ -324,20 +327,47 @@ class StereoCamera:
             ok, frame = self._cap.read()
             if ok and float(frame.mean()) >= 20.0:
                 break
+        # A reader thread drains the stream all the time and keeps the newest frame:
+        # left unread through a multi-second inference, the stream stalled and the
+        # next read failed (2026-12-12), and a drained stream is never stale either.
+        self._lock = threading.Lock()
+        self._frame: BgrImage | None = None
+        self._frame_t = -math.inf
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._drain, daemon=True)
+        self._thread.start()
+
+    def _drain(self) -> None:
+        while not self._stop.is_set():
+            ok, frame = self._cap.read()
+            if ok:
+                with self._lock:
+                    self._frame, self._frame_t = frame, time.monotonic()
+            else:
+                time.sleep(0.01)
 
     def read(self) -> tuple[BgrImage, BgrImage]:
+        """The newest frame; fails if none arrived in the last ``CAMERA_STALE_S``."""
         from carma.perception.stereo_depth import split_side_by_side
 
-        ok, frame = self._cap.read()
-        if not ok:
-            msg = "camera read failed"
-            raise RuntimeError(msg)
+        deadline = time.monotonic() + CAMERA_STALE_S
+        while True:
+            with self._lock:
+                frame, frame_t = self._frame, self._frame_t
+            if frame is not None and time.monotonic() - frame_t <= CAMERA_STALE_S:
+                break
+            if time.monotonic() > deadline:
+                msg = f"camera read failed: no frame for {CAMERA_STALE_S} s"
+                raise RuntimeError(msg)
+            time.sleep(0.005)
         if self._rotate:
             frame = cv2.rotate(frame, cv2.ROTATE_180)
         left, right = split_side_by_side(frame)
         return left, right
 
     def close(self) -> None:
+        self._stop.set()
+        self._thread.join(timeout=1.0)
         self._cap.release()
 
 
@@ -462,6 +492,9 @@ def run(
             request_index += 1
     except KeyboardInterrupt:
         reason = "stopped with Ctrl+C"
+    except RuntimeError as exc:  # a failed camera or servo read: stop, return, re-raise
+        reason = str(exc)
+        raise
     finally:
         log.close()
         print(f"run ended: {reason}", flush=True)
