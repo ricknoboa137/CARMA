@@ -59,6 +59,8 @@ from carma.backbone.wire import ActRequest, encode_image
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_ARM_CONFIG = Path("configs/real_arm/carma_follower.yaml")
 DEFAULT_INSTRUCTION = "Pick the red cube"
+# Camera indices tried when the arm config says ``index: auto``.
+CAMERA_SCAN = 6
 # The joints LeRobot's SO-101 follower drives, in the policies' order.
 JOINTS = ("shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll", "gripper")
 
@@ -72,7 +74,7 @@ class ArmConfig:
 
     port: str
     robot_id: str
-    camera_index: int
+    camera_index: int | None  # None: the first camera that gives the stereo frame size
     camera_width: int
     camera_height: int
     rotate_180: bool
@@ -101,13 +103,20 @@ class ArmConfig:
             raise ValueError(msg)
 
 
+def _camera_index(value: Any) -> int | None:
+    """``auto`` (None) or a fixed OpenCV index."""
+    if str(value).strip().lower() == "auto":
+        return None
+    return int(value)
+
+
 def load_arm_config(path: Path) -> ArmConfig:
     """Read and validate ``configs/real_arm/*.yaml``."""
     raw = yaml.safe_load(path.read_text(encoding="utf-8"))
     return ArmConfig(
         port=str(raw["robot"]["port"]),
         robot_id=str(raw["robot"]["id"]),
-        camera_index=int(raw["camera"]["index"]),
+        camera_index=_camera_index(raw["camera"]["index"]),
         camera_width=int(raw["camera"]["width"]),
         camera_height=int(raw["camera"]["height"]),
         rotate_180=bool(raw["camera"].get("rotate_180", False)),
@@ -192,8 +201,16 @@ class Follower(Protocol):
 class LeRobotFollower:
     """The real SO-101 through LeRobot's ``SOFollower``.
 
-    With ``execute`` false the torque is switched off right after connecting:
-    the arm is limp and can be moved by hand, and :meth:`send` refuses.
+    With ``execute`` false the torque is never switched on: the arm is limp and
+    can be moved by hand, and :meth:`send` refuses.
+
+    The bus is connected here rather than through ``SOFollower.connect``, whose
+    ``configure`` step re-enables the torque without touching each servo's goal
+    register (lerobot 0.6.1). A goal left from an earlier session, with the arm
+    moved by hand since, would then be where the servo is told to be the moment
+    its torque comes on. So the calibration is checked first, with the torque
+    off, each goal is set to the servo's present position, and only an
+    executing run goes on to ``configure`` and its torque.
     """
 
     def __init__(self, cfg: ArmConfig, execute: bool) -> None:
@@ -216,13 +233,18 @@ class LeRobotFollower:
                 "(docs/arm.md, On the real arm)"
             )
             raise RuntimeError(msg)
-        self._robot.connect(calibrate=False)
-        if not self._robot.is_calibrated:
-            self._robot.disconnect()
+        bus = self._robot.bus
+        bus.connect()
+        bus.disable_torque()
+        if not bus.is_calibrated:
+            bus.disconnect(disable_torque=True)
             msg = f"the motors' calibration differs from the {cfg.robot_id!r} file; recalibrate"
             raise RuntimeError(msg)
-        if not execute:
-            self._robot.bus.disable_torque()
+        # Raw ticks both ways, so nothing is lost to normalisation.
+        present = bus.sync_read("Present_Position", normalize=False)
+        bus.sync_write("Goal_Position", present, normalize=False)
+        if execute:
+            self._robot.configure()  # torque on: each servo holds where it is
 
     def read(self) -> Pose:
         obs = self._robot.get_observation()
@@ -267,13 +289,35 @@ class StereoCamera:
 
     def __init__(self, cfg: ArmConfig) -> None:
         backend = cv2.CAP_DSHOW if sys.platform == "win32" else cv2.CAP_ANY
-        self._cap = cv2.VideoCapture(cfg.camera_index, backend)
-        if not self._cap.isOpened():
-            msg = f"camera {cfg.camera_index} could not be opened"
+        size = (cfg.camera_height, cfg.camera_width)
+        # Windows renumbers cameras when one drops off USB and comes back, so a
+        # fixed index can land on the laptop's own camera. Every candidate must
+        # deliver the stereo frame size, which a single camera does not.
+        candidates = range(CAMERA_SCAN) if cfg.camera_index is None else (cfg.camera_index,)
+        found: list[str] = []
+        for index in candidates:
+            cap = cv2.VideoCapture(index, backend)
+            if not cap.isOpened():
+                found.append(f"{index}: not opened")
+                continue
+            cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
+            cap.set(cv2.CAP_PROP_FRAME_WIDTH, cfg.camera_width)
+            cap.set(cv2.CAP_PROP_FRAME_HEIGHT, cfg.camera_height)
+            ok, frame = cap.read()
+            if ok and frame.shape[:2] == size:
+                self._cap = cap
+                self.index = index
+                break
+            got = f"{frame.shape[1]}x{frame.shape[0]}" if ok else "no frame"
+            found.append(f"{index}: {got}")
+            cap.release()
+        else:
+            msg = (
+                f"no camera gives the {cfg.camera_width}x{cfg.camera_height} side-by-side "
+                f"frame ({'; '.join(found)}). Is the 3D USB camera plugged in and listed "
+                "in Device Manager?"
+            )
             raise RuntimeError(msg)
-        self._cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
-        self._cap.set(cv2.CAP_PROP_FRAME_WIDTH, cfg.camera_width)
-        self._cap.set(cv2.CAP_PROP_FRAME_HEIGHT, cfg.camera_height)
         self._rotate = cfg.rotate_180
         # Auto-exposure needs tens of frames after opening (scripts/stereo_depth.py).
         for _ in range(45):
@@ -456,6 +500,9 @@ def main() -> int:
     parser.add_argument(
         "--still", type=Path, default=None, help="a side-by-side image instead of the camera"
     )
+    parser.add_argument(
+        "--device", default="cuda", help="torch device for the policy (cpu when the GPU is busy)"
+    )
     parser.add_argument("--out", type=Path, default=Path("runs/real_arm"))
     args = parser.parse_args()
 
@@ -468,9 +515,16 @@ def main() -> int:
         msg = f"spec joints {spec.joint_names} are not the follower's {JOINTS}"
         raise SystemExit(msg)
     print(f"loading {spec.kind} from {spec.checkpoint} ...", flush=True)
-    policy = LeRobotArmPolicy(spec)
+    policy = LeRobotArmPolicy(spec, device=args.device)
 
-    camera = StillCamera(args.still) if args.still else StereoCamera(cfg)
+    camera: StereoCamera | StillCamera
+    if args.still:
+        camera = StillCamera(args.still)
+        camera_label = f"still image {args.still.as_posix()}"
+    else:
+        camera = StereoCamera(cfg)
+        camera_label = f"camera {camera.index}"
+        print(f"stereo camera on index {camera.index}", flush=True)
     if args.fake_arm:
         arm: Follower = FakeFollower({j: 0.0 for j in JOINTS} | {"gripper": 10.0})
     else:
@@ -493,7 +547,8 @@ def main() -> int:
         "arm": {**cfg.__dict__, "limits": dict(cfg.limits)},
         "execute": args.execute,
         "fake_arm": args.fake_arm,
-        "camera": "still image" if args.still else f"camera {cfg.camera_index}",
+        "camera": camera_label,
+        "device": args.device,
         "instruction": args.instruction,
         "samples": args.samples,
         "commit": commit,

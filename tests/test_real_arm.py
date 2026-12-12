@@ -13,7 +13,7 @@ import json
 import sys
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
-from typing import Any
+from typing import Any, ClassVar
 
 import numpy as np
 import pytest
@@ -181,3 +181,128 @@ def test_a_dry_run_sends_nothing_and_logs_every_prediction(
     rows = [json.loads(line) for line in (tmp_path / "steps.jsonl").read_text().splitlines()]
     assert len(rows) == len(policy.requests) > 0
     assert all(row["sent"] is False and row["state"] for row in rows)
+
+
+class _Bus:
+    """Records every call LeRobotFollower makes on the motor bus, in order."""
+
+    def __init__(self, log: list[str], calibrated: bool) -> None:
+        self._log = log
+        self.is_calibrated = calibrated
+
+    def connect(self) -> None:
+        self._log.append("connect")
+
+    def disable_torque(self) -> None:
+        self._log.append("torque off")
+
+    def sync_read(self, name: str, *, normalize: bool) -> dict[str, int]:
+        self._log.append(f"read {name} normalize={normalize}")
+        return {"shoulder_pan": 2047}
+
+    def sync_write(self, name: str, values: dict[str, int], *, normalize: bool) -> None:
+        self._log.append(f"write {name} {values} normalize={normalize}")
+
+    def disconnect(self, disable_torque: bool) -> None:
+        self._log.append(f"disconnect torque_off={disable_torque}")
+
+
+def _fake_lerobot(monkeypatch: pytest.MonkeyPatch, log: list[str], calibrated: bool = True) -> None:
+    class Robot:
+        def __init__(self, config: Any) -> None:
+            self.calibration = {"shoulder_pan": object()}
+            self.bus = _Bus(log, calibrated)
+
+        def connect(self, calibrate: bool = True) -> None:  # must not be used
+            log.append("robot.connect")
+
+        def configure(self) -> None:
+            log.append("configure (torque on)")
+
+    for name, attrs in {
+        "lerobot.robots.so_follower.config_so_follower": {
+            "SOFollowerRobotConfig": lambda **kw: SimpleNamespace(**kw)
+        },
+        "lerobot.robots.so_follower.so_follower": {"SOFollower": Robot},
+    }.items():
+        monkeypatch.setitem(sys.modules, name, SimpleNamespace(**attrs))
+
+
+@pytest.mark.parametrize("execute", [False, True])
+def test_the_arm_cannot_jump_to_a_stale_goal_when_it_connects(
+    runner: ModuleType, cfg: Any, monkeypatch: pytest.MonkeyPatch, execute: bool
+) -> None:
+    log: list[str] = []
+    _fake_lerobot(monkeypatch, log)
+    runner.LeRobotFollower(cfg, execute=execute)
+    sync = [
+        "connect",
+        "torque off",
+        "read Present_Position normalize=False",
+        "write Goal_Position {'shoulder_pan': 2047} normalize=False",
+    ]
+    # The goal is the present position before any torque; a dry run never turns it on.
+    assert log == sync + (["configure (torque on)"] if execute else [])
+
+
+def test_a_calibration_mismatch_stops_before_any_torque(
+    runner: ModuleType, cfg: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    log: list[str] = []
+    _fake_lerobot(monkeypatch, log, calibrated=False)
+    with pytest.raises(RuntimeError, match="recalibrate"):
+        runner.LeRobotFollower(cfg, execute=True)
+    assert log == ["connect", "torque off", "disconnect torque_off=True"]
+
+
+class _Capture:
+    """A cv2.VideoCapture stand-in: each index gives one fixed frame size, or nothing."""
+
+    sizes: ClassVar[dict[int, tuple[int, int] | None]] = {}
+    released: ClassVar[list[int]] = []
+
+    def __init__(self, index: int, backend: int) -> None:
+        self.index = index
+        self._size = self.sizes.get(index)
+
+    def isOpened(self) -> bool:  # noqa: N802 - OpenCV's name
+        return self._size is not None
+
+    def set(self, prop: int, value: float) -> bool:
+        return True
+
+    def read(self) -> tuple[bool, np.ndarray | None]:
+        if self._size is None:
+            return False, None
+        return True, np.full((*self._size, 3), 90, dtype=np.uint8)
+
+    def release(self) -> None:
+        self.released.append(self.index)
+
+
+def test_auto_picks_the_camera_that_gives_the_stereo_frame(
+    runner: ModuleType, cfg: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Index 0 is the laptop's camera, 1 is missing, 2 is the stereo pair.
+    _Capture.sizes = {0: (720, 1280), 2: (cfg.camera_height, cfg.camera_width)}
+    _Capture.released = []
+    monkeypatch.setattr(runner.cv2, "VideoCapture", _Capture)
+    camera = runner.StereoCamera(dataclasses.replace(cfg, camera_index=None))
+    assert camera.index == 2
+    assert _Capture.released == [0]
+    left, right = camera.read()
+    assert left.shape == right.shape == (cfg.camera_height, cfg.camera_width // 2, 3)
+
+
+def test_a_fixed_index_on_the_wrong_camera_is_refused(
+    runner: ModuleType, cfg: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _Capture.sizes = {0: (720, 1280)}
+    monkeypatch.setattr(runner.cv2, "VideoCapture", _Capture)
+    with pytest.raises(RuntimeError, match=r"0: 1280x720"):
+        runner.StereoCamera(dataclasses.replace(cfg, camera_index=0))
+
+
+def test_the_follower_config_finds_the_camera_by_its_frame(cfg: Any) -> None:
+    assert cfg.camera_index is None, "index: auto survives the camera being renumbered"
+    assert (cfg.camera_width, cfg.camera_height) == (1280, 480), "the calibration's size"

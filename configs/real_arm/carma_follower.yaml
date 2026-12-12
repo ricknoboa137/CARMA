@@ -10,8 +10,11 @@ robot:
 
 # The 3D USB stereo camera on the gripper bracket: one side-by-side frame, split
 # into left and right eyes. The left eye feeds the policies' gripper camera.
+# 1280x480 is 640x480 per eye, the size config/stereo_3dusb.json was calibrated at.
 camera:
-  index: 1
+  # auto: the first OpenCV index that delivers this side-by-side size. Windows
+  # renumbers cameras when one reconnects, so a fixed index can pick the laptop's.
+  index: auto
   width: 1280
   height: 480
   # Mounted with the USB edge down, the image comes out upside down: rotating the

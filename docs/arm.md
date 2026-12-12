@@ -223,6 +223,25 @@ stops a run at once: the arm goes back to its start pose over 4 s, and the
 torque is released after a 3 s warning, so support the arm. A run also stops
 on a slow inference, a failed camera or servo read, or at `episode_s`.
 
+**Connecting.** The runner connects LeRobot's motor bus itself instead of
+calling `SOFollower.connect`, whose configure step turns the torque back on
+without touching each servo's goal register (lerobot 0.6.1). On this arm,
+moved by hand since its last session, the elbow's stored goal sat 161 ticks
+(about 14 deg) from where it stood (2026-12-12). So the torque goes off
+first, the calibration is checked, every goal is set to the present position,
+and only an executing run turns the torque on. A dry run never does.
+`--device cpu` keeps the policy off the GPU when a training job holds it;
+SmolVLA then takes seconds per inference, so raise `inference_timeout_s` in a
+copy of the config for that.
+
+**Which camera.** Windows renumbers cameras when one drops off USB and comes
+back, as the gripper camera did several times on 2026-12-12. So
+`camera.index` is `auto`: the runner takes the first OpenCV index that
+delivers the 1280x480 side-by-side frame (640x480 per eye, the size
+`config/stereo_3dusb.json` was calibrated at), which the laptop's own camera
+does not, and names the index it used. A fixed index is still accepted, and
+refused if that device gives another size.
+
 **Limits.** Each command moves each joint at most `max_step` units (3, about
 2.7 deg at 30 Hz, roughly 80 deg/s) from the last one and stays inside the
 config's joint limits, a margin inside the calibrated range; LeRobot's own
