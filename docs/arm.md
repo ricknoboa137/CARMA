@@ -225,14 +225,23 @@ on a slow inference, a failed camera or servo read, or at `episode_s`.
 
 **Connecting.** The runner connects LeRobot's motor bus itself instead of
 calling `SOFollower.connect`, whose configure step turns the torque back on
-without touching each servo's goal register (lerobot 0.6.1). On this arm,
-moved by hand since its last session, the elbow's stored goal sat 161 ticks
-(about 14 deg) from where it stood (2026-12-12). So the torque goes off
+without touching each servo's goal register (lerobot 0.6.1), so the servo
+is told to be wherever that register says the moment its torque comes on.
+So the torque goes off
 first, the calibration is checked, every goal is set to the present position,
 and only an executing run turns the torque on. A dry run never does.
 `--device cpu` keeps the policy off the GPU when a training job holds it;
 SmolVLA then takes seconds per inference, so raise `inference_timeout_s` in a
 copy of the config for that.
+
+**Elbow past its calibrated range at rest.** Folded in its rest pose, this
+follower's elbow sits at 3081 ticks, 164 ticks (about 14 deg) past the
+calibrated maximum of 2917, which is also the servo's Max_Position_Limit; it
+reads +100 there. The servo clamps any goal to that limit, so its goal
+cannot be set to the rest position and reads back 2917 (2026-12-12). In the
+first teleoperation test the elbow did not follow the leader from rest while
+the other joints did. Recalibrate with the elbow folded fully, or rest the arm
+with the elbow inside its range.
 
 **Which camera.** Windows renumbers cameras when one drops off USB and comes
 back, as the gripper camera did several times on 2026-12-12. So
