@@ -21,6 +21,7 @@ gripper's meshes, grasp frame and controller.
 
 from __future__ import annotations
 
+import math
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -28,6 +29,17 @@ import numpy as np
 import pytest
 
 _MODEL = Path("ros2_ws/src/carma_sim/models/so101_follower/model.sdf")
+
+# The one deliberate departure from the URDF: the gripper is turned +90 deg about
+# the wrist-roll axis, so its jaw opens horizontally at wrist-roll zero as on the
+# built follower (docs/arm.md). The sim at wrist roll q is the URDF at q + this.
+_WRIST_ROLL_OFFSET_RAD = math.pi / 2
+
+
+def _rz(angle: float) -> np.ndarray:
+    c, s = math.cos(angle), math.sin(angle)
+    return np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]])
+
 
 # joint name -> (child link, origin xyz, origin rpy, lower, upper), from the URDF.
 _URDF_JOINTS = {
@@ -187,7 +199,10 @@ def test_joint_origin_matches_the_urdf(model: _Model, joint: str) -> None:
     assert np.allclose(sdf_xyz, xyz, atol=1e-6), f"{joint} position"
     # Angles are compared as rotation matrices: 3.14159 and -3.14159 are the
     # same orientation, and a plain comparison of the numbers would not see it.
-    assert np.allclose(_rotation(*sdf_rpy), _rotation(*rpy), atol=1e-5), f"{joint} orientation"
+    expected = _rotation(*rpy)
+    if joint == "wrist_roll":
+        expected = expected @ _rz(_WRIST_ROLL_OFFSET_RAD)
+    assert np.allclose(_rotation(*sdf_rpy), expected, atol=1e-5), f"{joint} orientation"
 
 
 @pytest.mark.parametrize("joint", _ARM_CHAIN)
@@ -218,7 +233,9 @@ def test_the_last_arm_frame_lands_where_the_urdf_puts_it(model: _Model) -> None:
         q = np.array(
             [rng.uniform(_URDF_JOINTS[j][3], _URDF_JOINTS[j][4]) for j in _ARM_CHAIN],
         )
-        a, b = _forward(sdf, q), _forward(urdf, q)
+        q_urdf = q.copy()
+        q_urdf[_ARM_CHAIN.index("wrist_roll")] += _WRIST_ROLL_OFFSET_RAD
+        a, b = _forward(sdf, q), _forward(urdf, q_urdf)
         worst_position = max(worst_position, float(np.linalg.norm(a[:3, 3] - b[:3, 3])))
         worst_rotation = max(worst_rotation, float(np.abs(a[:3, :3] - b[:3, :3]).max()))
 

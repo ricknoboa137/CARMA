@@ -117,7 +117,8 @@
     </link>
 
     <link name="gripper_link">
-      <pose relative_to="wrist_link">0 -0.0611 0.0181 1.5708 0.0486795 3.14159</pose>
+      <!-- The URDF pose turned +90 deg about the wrist-roll axis: on the built follower the jaw opens horizontally at its calibrated wrist-roll zero, the URDF's opens vertically. URDF: 0 -0.0611 0.0181 1.5708 0.0486795 3.14159 -->
+      <pose relative_to="wrist_link">0 -0.0611 0.0181 1.57087 -1.52212 3.14151</pose>
       <inertial><pose>0.000213627 0.000245138 -0.025187 0 0 0</pose><mass>0.087</mass>
         <inertia><ixx>2.75087e-05</ixx><ixy>-3.35241e-07</ixy><ixz>-5.7352e-06</ixz><iyy>4.33657e-05</iyy><iyz>-5.17847e-08</iyz><izz>3.45059e-05</izz></inertia>
       </inertial>
