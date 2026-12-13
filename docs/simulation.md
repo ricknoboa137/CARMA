@@ -272,3 +272,25 @@ steps, so a slow renderer makes the platform respond later in wall time, not
 differently in simulated time. The bridge serves one client, so close any other
 run or recording first. The mapping lives in `carma.sim.teleop` and is covered
 by `tests/test_teleop.py`; the window itself is not tested.
+
+## Stereo SLAM on the head camera
+
+```bash
+ros2 launch carma_sim row_crop.launch.py arm:=true pick_scene:=true
+ros2 launch carma_sim slam.launch.py           # localization:=true to reuse the map
+```
+
+RTAB-Map (BSD-3-Clause, in the `sim` image) runs stereo visual odometry on the
+head camera pair and maps with loop closure, publishing `map -> odom ->
+base_link` on TF, `/carma/slam/odom` and `/carma/slam/pose`.
+`scripts/stereo_info_relay.py` pairs the eyes by stamp and puts the 0.12 m
+baseline in the right eye's projection, which Gazebo leaves at zero. Nothing
+here drives the vehicle, and no experiment config uses it yet.
+
+Checked on 2026-12-13 (software rendering): odometry at about 5.5 Hz. Over a
+0.70 m reversing arc in the open alley the SLAM pose matched ground truth to
+within 0.01 m along the row and 0.004 m across it. Driving forward until the
+bumper was at the pick tables, it reported 0.36 m less travel than ground
+truth: close up, the view is filled with the plain table. That case is not
+solved.
+

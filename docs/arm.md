@@ -155,6 +155,21 @@ commands clamp at the joint limit; with nothing commanded the arm drifts under
 0.005 rad in 1.8 s; and through the launch file the ROS command reaches the jaw
 and `/carma/arm/joint_states` reports it as `gripper`.
 
+**Pick scene.** `pick_scene:=true` (with `arm:=true`) puts two low tables
+(0.26 m square, top 0.18 m) 1.08 m ahead of the vehicle origin, 0.15 m either
+side of the centreline: a 30 mm red cube on the right one, a bin on the left.
+Both are inside the simulated arm's reach. Checked on 2026-12-13 with SmolVLA
+(`svla_so101_red_cube`) driving the arm from both cameras and the instruction
+"Pick the red cube": the loop ran at about one chunk every two seconds and the
+arm moved, but the cube stayed where it was. The community checkpoint was
+trained on real images, not this scene, so that is expected and says nothing
+about the model; a sim fine-tune is the route.
+
+**Gripper orientation.** The jaw opens horizontally at wrist-roll zero, as on
+the built follower; the URDF's gripper opens vertically there. The model turns
+`gripper_link` by +90° about the wrist-roll axis to match (2026-12-13). The
+cameras and jaws are attached to it, so they turn with it.
+
 **It slows the simulator.** Measured on this laptop on 2026-11-25 as simulated
 time over wall-clock time across a minute of running: 0.79 without the arm and
 0.45 with it. The same day the earlier box gripper gave 0.39, and the gripper

@@ -69,6 +69,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         ros-${ROS_DISTRO}-xacro \
     && rm -rf /var/lib/apt/lists/*
 
+# Stereo SLAM on the head camera (carma_sim/launch/slam.launch.py). RTAB-Map,
+# BSD-3-Clause.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ros-${ROS_DISTRO}-rtabmap-ros \
+    && rm -rf /var/lib/apt/lists/*
+
 # Headless camera rendering. ogre2 reaches the GPU through EGL with no display;
 # with no GPU either it falls back to Mesa's software EGL device, which is what
 # makes `row_crop.launch.py headless:=true` work on a CI runner and under
