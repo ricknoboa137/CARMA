@@ -4,6 +4,7 @@
     ros2 launch carma_sim row_crop.launch.py stage:=CANOPY_CLOSURE
     ros2 launch carma_sim row_crop.launch.py headless:=false        # needs a display
     ros2 launch carma_sim row_crop.launch.py arm:=true              # with the SO-101 arm
+    ros2 launch carma_sim row_crop.launch.py arm:=true pick_scene:=true  # plus tables, cube, bin
 
 ``stage`` is the one parameter the drift study varies. It takes the names of
 ``carma.types.PhenologyStage`` and is validated against that list here, so a
@@ -86,6 +87,7 @@ def _expand_world(context: LaunchContext) -> list[ExecuteProcess | Node]:
         f"row_length:={LaunchConfiguration('row_length').perform(context)}",
         f"obstacles:={LaunchConfiguration('obstacles').perform(context)}",
         f"arm:={LaunchConfiguration('arm').perform(context)}",
+        f"pick_scene:={LaunchConfiguration('pick_scene').perform(context)}",
     ]
     # A template error must stop the launch, not start Gazebo on a stale
     # expansion left over from the previous run. xacro puts the useful part of
@@ -210,6 +212,14 @@ def generate_launch_description() -> LaunchDescription:
                 description=(
                     "Spawn the SO-101 follower arm on the front of the vehicle "
                     "(models/carma_ugv_arm). Off for the recorded experiments."
+                ),
+            ),
+            DeclareLaunchArgument(
+                "pick_scene",
+                default_value="false",
+                description=(
+                    "With arm:=true, two tables ahead of the bumper with a red cube and "
+                    "a bin, for the arm's pick-and-place task. Off for the recorded experiments."
                 ),
             ),
             DeclareLaunchArgument(

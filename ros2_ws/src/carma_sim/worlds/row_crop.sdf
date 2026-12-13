@@ -40,6 +40,7 @@
   <xacro:arg name="row_length" default="24.0"/>
   <xacro:arg name="obstacles" default="true"/>
   <xacro:arg name="arm" default="false"/>
+  <xacro:arg name="pick_scene" default="false"/>
 
   <xacro:property name="stage" value="$(arg stage)"/>
   <xacro:property name="rows" value="$(arg rows)"/>
@@ -47,6 +48,7 @@
   <xacro:property name="row_length" value="$(arg row_length)"/>
   <xacro:property name="obstacles" value="$(arg obstacles)"/>
   <xacro:property name="arm" value="$(arg arm)"/>
+  <xacro:property name="pick_scene" value="$(arg pick_scene)"/>
 
   <!--
     Crop canopy as a function of phenological stage. Heights and widths are
@@ -278,6 +280,51 @@
         <name>carma_ugv</name>
         <pose>0 0 0.20 0 0 0</pose>
       </include>
+    </xacro:if>
+
+    <!--
+      pick_scene:=true (with arm:=true): two low tables just ahead of the
+      bumper, inside the arm's reach, a red cube on the right one and a bin
+      on the left one, for the pick-and-place task the arm policies were
+      trained on ("Pick the red cube"). Off by default, so recorded worlds
+      expand exactly as before.
+    -->
+    <xacro:if value="${pick_scene}">
+      <model name="pick_table">
+        <static>true</static>
+        <pose>1.08 -0.15 0 0 0 0</pose>
+        <link name="link">
+          <collision name="top"><pose>0 0 0.16999999999999998 0 0 0</pose><geometry><box><size>0.26 0.26 0.02</size></box></geometry></collision>
+          <visual name="vtop"><pose>0 0 0.16999999999999998 0 0 0</pose><geometry><box><size>0.26 0.26 0.02</size></box></geometry><material><diffuse>0.75 0.6 0.4 1</diffuse></material></visual>
+          <collision name="leg0"><pose>0.11 0.11 0.08 0 0 0</pose><geometry><box><size>0.025 0.025 0.16</size></box></geometry></collision><visual name="vleg0"><pose>0.11 0.11 0.08 0 0 0</pose><geometry><box><size>0.025 0.025 0.16</size></box></geometry><material><diffuse>0.35 0.25 0.15 1</diffuse></material></visual><collision name="leg1"><pose>0.11 -0.11 0.08 0 0 0</pose><geometry><box><size>0.025 0.025 0.16</size></box></geometry></collision><visual name="vleg1"><pose>0.11 -0.11 0.08 0 0 0</pose><geometry><box><size>0.025 0.025 0.16</size></box></geometry><material><diffuse>0.35 0.25 0.15 1</diffuse></material></visual><collision name="leg2"><pose>-0.11 0.11 0.08 0 0 0</pose><geometry><box><size>0.025 0.025 0.16</size></box></geometry></collision><visual name="vleg2"><pose>-0.11 0.11 0.08 0 0 0</pose><geometry><box><size>0.025 0.025 0.16</size></box></geometry><material><diffuse>0.35 0.25 0.15 1</diffuse></material></visual><collision name="leg3"><pose>-0.11 -0.11 0.08 0 0 0</pose><geometry><box><size>0.025 0.025 0.16</size></box></geometry></collision><visual name="vleg3"><pose>-0.11 -0.11 0.08 0 0 0</pose><geometry><box><size>0.025 0.025 0.16</size></box></geometry><material><diffuse>0.35 0.25 0.15 1</diffuse></material></visual>
+        </link>
+      </model>
+      <model name="place_table">
+        <static>true</static>
+        <pose>1.08 0.15 0 0 0 0</pose>
+        <link name="link">
+          <collision name="top"><pose>0 0 0.16999999999999998 0 0 0</pose><geometry><box><size>0.26 0.26 0.02</size></box></geometry></collision>
+          <visual name="vtop"><pose>0 0 0.16999999999999998 0 0 0</pose><geometry><box><size>0.26 0.26 0.02</size></box></geometry><material><diffuse>0.75 0.6 0.4 1</diffuse></material></visual>
+          <collision name="leg0"><pose>0.11 0.11 0.08 0 0 0</pose><geometry><box><size>0.025 0.025 0.16</size></box></geometry></collision><visual name="vleg0"><pose>0.11 0.11 0.08 0 0 0</pose><geometry><box><size>0.025 0.025 0.16</size></box></geometry><material><diffuse>0.35 0.25 0.15 1</diffuse></material></visual><collision name="leg1"><pose>0.11 -0.11 0.08 0 0 0</pose><geometry><box><size>0.025 0.025 0.16</size></box></geometry></collision><visual name="vleg1"><pose>0.11 -0.11 0.08 0 0 0</pose><geometry><box><size>0.025 0.025 0.16</size></box></geometry><material><diffuse>0.35 0.25 0.15 1</diffuse></material></visual><collision name="leg2"><pose>-0.11 0.11 0.08 0 0 0</pose><geometry><box><size>0.025 0.025 0.16</size></box></geometry></collision><visual name="vleg2"><pose>-0.11 0.11 0.08 0 0 0</pose><geometry><box><size>0.025 0.025 0.16</size></box></geometry><material><diffuse>0.35 0.25 0.15 1</diffuse></material></visual><collision name="leg3"><pose>-0.11 -0.11 0.08 0 0 0</pose><geometry><box><size>0.025 0.025 0.16</size></box></geometry></collision><visual name="vleg3"><pose>-0.11 -0.11 0.08 0 0 0</pose><geometry><box><size>0.025 0.025 0.16</size></box></geometry><material><diffuse>0.35 0.25 0.15 1</diffuse></material></visual>
+        </link>
+      </model>
+      <model name="red_cube">
+        <pose>1.06 -0.15 0.195 0 0 0</pose>
+        <link name="link">
+          <inertial><mass>0.03</mass><inertia><ixx>4.5e-6</ixx><iyy>4.5e-6</iyy><izz>4.5e-6</izz></inertia></inertial>
+          <collision name="c"><geometry><box><size>0.03 0.03 0.03</size></box></geometry><surface><friction><ode><mu>1.5</mu><mu2>1.5</mu2></ode></friction></surface></collision>
+          <visual name="v"><geometry><box><size>0.03 0.03 0.03</size></box></geometry><material><ambient>0.8 0 0 1</ambient><diffuse>0.9 0.05 0.05 1</diffuse></material></visual>
+        </link>
+      </model>
+      <model name="bin">
+        <static>true</static>
+        <pose>1.08 0.15 0.18 0 0 0</pose>
+        <link name="link">
+          <collision name="floor"><pose>0 0 0.003 0 0 0</pose><geometry><box><size>0.12 0.12 0.006</size></box></geometry></collision>
+          <visual name="vfloor"><pose>0 0 0.003 0 0 0</pose><geometry><box><size>0.12 0.12 0.006</size></box></geometry><material><diffuse>0.2 0.3 0.8 1</diffuse></material></visual>
+          <collision name="w0"><pose>0.058 0 0.035 0 0 0</pose><geometry><box><size>0.004 0.12 0.07</size></box></geometry></collision><visual name="vw0"><pose>0.058 0 0.035 0 0 0</pose><geometry><box><size>0.004 0.12 0.07</size></box></geometry><material><diffuse>0.2 0.3 0.8 1</diffuse></material></visual><collision name="w1"><pose>-0.058 0 0.035 0 0 0</pose><geometry><box><size>0.004 0.12 0.07</size></box></geometry></collision><visual name="vw1"><pose>-0.058 0 0.035 0 0 0</pose><geometry><box><size>0.004 0.12 0.07</size></box></geometry><material><diffuse>0.2 0.3 0.8 1</diffuse></material></visual><collision name="w2"><pose>0 0.058 0.035 0 0 0</pose><geometry><box><size>0.12 0.004 0.07</size></box></geometry></collision><visual name="vw2"><pose>0 0.058 0.035 0 0 0</pose><geometry><box><size>0.12 0.004 0.07</size></box></geometry><material><diffuse>0.2 0.3 0.8 1</diffuse></material></visual><collision name="w3"><pose>0 -0.058 0.035 0 0 0</pose><geometry><box><size>0.12 0.004 0.07</size></box></geometry></collision><visual name="vw3"><pose>0 -0.058 0.035 0 0 0</pose><geometry><box><size>0.12 0.004 0.07</size></box></geometry><material><diffuse>0.2 0.3 0.8 1</diffuse></material></visual>
+        </link>
+      </model>
     </xacro:if>
 
   </world>
