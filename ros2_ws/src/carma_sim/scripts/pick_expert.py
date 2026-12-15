@@ -196,22 +196,29 @@ class ArmModel:
             # Wrist roll turns the jaws about the approach axis. Search it directly for
             # the jaw x axis square to a cube face (modulo 90 degrees), nearest the
             # current roll.
-            lo, hi = self.limits[4]
-            candidates = np.linspace(lo, hi, 2000)
-            errs = []
-            for roll in candidates:
-                qq = q.copy()
-                qq[4] = roll
-                x_axis = self.forward(qq)[:3, 0]
-                yaw = math.atan2(x_axis[1], x_axis[0])
-                errs.append(abs((yaw - jaw_yaw + math.pi / 4) % (math.pi / 2) - math.pi / 4))
-            errs_a = np.array(errs)
-            ok = candidates[errs_a < errs_a.min() + 0.01]
-            q[4] = float(ok[np.argmin(np.abs(ok - q0[4]))])
-            # The grasp point is off the roll axis, so the roll moved it: re-solve the
-            # other joints with the roll held. Turning about the approach axis leaves
-            # the jaw yaw as set.
-            q, _ = self.solve(q, target, approach)
+            # Roll and re-solve twice more: the re-solve tilts the approach slightly,
+            # which turns the jaws a little off square again.
+            for _ in range(3):
+                lo, hi = self.limits[4]
+                candidates = np.linspace(lo, hi, 2000)
+                errs = []
+                for roll in candidates:
+                    qq = q.copy()
+                    qq[4] = roll
+                    x_axis = self.forward(qq)[:3, 0]
+                    yaw = math.atan2(x_axis[1], x_axis[0])
+                    errs.append(abs((yaw - jaw_yaw + math.pi / 4) % (math.pi / 2) - math.pi / 4))
+                errs_a = np.array(errs)
+                ok = candidates[errs_a < errs_a.min() + 0.01]
+
+                # Four rolls square the jaws, 90 degrees apart: take the one nearest the
+                # seed's roll. Callers that re-solve seed from the previous solution, so
+                # the choice, and the side the cube sits on, stays the same.
+                q[4] = float(ok[np.argmin(np.abs(ok - q0[4]))])
+                # The grasp point is off the roll axis, so the roll moved it: re-solve the
+                # other joints with the roll held. Turning about the approach axis leaves
+                # the jaw yaw as set.
+                q, _ = self.solve(q, target, approach)
         return q
 
 
@@ -471,7 +478,7 @@ def main(argv: list[str]) -> int:
         jaw_yaw = cube_yaw - robot_yaw
         grasp_pt = to_arm(cube_xyz + np.array([0.0, 0.0, GRASP_ABOVE_CENTRE]))
         hover_pt = grasp_pt + np.array([0, 0, 0.08])
-        bin_pt = to_arm(np.array([BIN_XY[0] - 0.02, BIN_XY[1], BIN_DROP_Z]))
+        bin_pt = to_arm(np.array([BIN_XY[0], BIN_XY[1], BIN_DROP_Z]))
 
         def beside(
             seed: np.ndarray, target: np.ndarray, jaw_yaw: float = jaw_yaw
@@ -483,12 +490,21 @@ def main(argv: list[str]) -> int:
                 if q is None:
                     return None
                 x_axis = arm.forward(q)[:3, 0]
-                q = arm.grasp(seed, target + JAW_SIDE_OFFSET * x_axis, fwd, jaw_yaw)
+                # Seed from q itself: the roll stays on the same of the four square
+                # choices, so the shift just computed is on the right side.
+                q = arm.grasp(q, target + JAW_SIDE_OFFSET * x_axis, fwd, jaw_yaw)
             return q
 
         q_hover = beside(HOME.copy(), hover_pt)
         q_grasp = beside(q_hover, grasp_pt) if q_hover is not None else None
+        # The cube hangs JAW_SIDE_OFFSET along the grasp frame's -x from the grasp
+        # point, so aim the grasp point that far the other way: the cube, not the
+        # gripper, goes over the bin centre.
         q_bin = arm.grasp(HOME.copy(), bin_pt, fwd, None)
+        for _ in range(2):
+            if q_bin is not None:
+                x_bin = arm.forward(q_bin)[:3, 0]
+                q_bin = arm.grasp(q_bin, bin_pt + JAW_SIDE_OFFSET * x_bin, fwd, None)
         result: dict[str, object] = {
             "episode": ep,
             "seed": a.seed,
@@ -524,8 +540,18 @@ def main(argv: list[str]) -> int:
                 print(json.dumps(result), flush=True)
                 move(q_grasp, GRIPPER_OPEN, settle=a.hold_at_grasp)
             move(q_grasp, GRIPPER_CLOSED, speed=5.0, settle=2.0)
+            # The arm settles before the jaw has closed on the cube: give it a second.
+            wait(1.0)
+            result["grip_closed_at"] = round(state["gripper"], 3)
             move(q_lift, GRIPPER_CLOSED, speed=0.4)
+            result["grip_lifted_at"] = round(state["gripper"], 3)
             move(q_bin, GRIPPER_CLOSED, speed=0.5)
+            if a.hold_at_grasp > 0:  # debugging: where is the cube before release?
+                q_now = joints()
+                tool = r_world_robot @ arm.forward(q_now)[:3, 3] + arm_origin
+                result["at_bin_tool"] = tool.round(3).tolist()
+                result["at_bin_cube"] = model_pose("red_cube")[0].round(3).tolist()
+                result["at_bin_joint_err"] = (q_now - q_bin).round(3).tolist()
             move(q_bin, GRIPPER_OPEN, settle=2.0)
             wait(1.0)
             recorded, rec = rec, None  # stop recording before the blocking pose query

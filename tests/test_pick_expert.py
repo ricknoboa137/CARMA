@@ -47,5 +47,5 @@ def test_grasp_reaches_the_cube_pointing_down_with_square_jaws() -> None:
 
 
 def test_the_bin_drop_point_is_reachable() -> None:
-    drop = np.array([pe.BIN_XY[0] - 0.02, pe.BIN_XY[1], pe.BIN_DROP_Z])
+    drop = np.array([pe.BIN_XY[0], pe.BIN_XY[1], pe.BIN_DROP_Z])
     assert _ARM.grasp(pe.HOME.copy(), drop - _ORIGIN, _FWD, None) is not None

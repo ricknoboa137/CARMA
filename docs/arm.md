@@ -234,6 +234,11 @@ Known limits:
   repeat at 30 fps.
 - **The head camera is a poor `top`.** It is pitched for driving and never sees
   the tables 0.4 m below it, so only the gripper camera shows the cube.
+- **Moving on simulated time changed the yield.** On 2026-12-15, after the switch,
+  aiming the held cube (not the gripper) at the bin centre, keeping the wrist
+  roll consistent across re-solves, and waiting 1 s for the jaw to close gave 5
+  of 8 in the bin with seed 100. Every cube that was gripped was carried and
+  dropped correctly. The misses are the jaw closing beside the cube.
 - **A few samples share a timestamp.** Where the sim clock jumps by more than
   1/30 s, samples repeat at one stamp: 15 of 853 in the test episode.
 
