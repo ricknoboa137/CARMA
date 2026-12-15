@@ -57,7 +57,9 @@ BIN_WALL_Z = 0.07
 # Wider swings the tip up and back, out of the way of nothing useful.
 GRIPPER_OPEN = 0.6
 GRIPPER_CLOSED = -0.15
-HOME = np.array([0.0, -1.57, 1.57, 0.75, 0.0])
+# Inside the real follower's calibrated range (arm_units.py: elbow up to 1.477 rad), so
+# every recorded command is one the real arm can reach without clamping.
+HOME = np.array([0.0, -1.57, 1.45, 0.75, 0.0])
 # The tables are past the arm's reach from the spawn pose. The robot stops this far
 # short of the cube (world x, model origin to cube), as it would after driving up:
 # every success in the first runs had the cube 0.90-0.93 m ahead.

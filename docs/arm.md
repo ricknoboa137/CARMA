@@ -193,6 +193,26 @@ physics, not aim. A slower close or 3 mm clearance did worse (4 of 10). Physics
 steps against wall-clock motion, so repeated runs of one seed differ. Recording
 keeps only successful episodes.
 
+**Real units.** `arm_units.py` converts between the real follower's LeRobot
+range units and the simulated arm's radians:
+
+- body joints run −100..100 and the gripper 0..100, with drive mode applied;
+- recordings and policies use these units.
+
+It follows LeRobot's own convention (`lerobot/model/kinematics.py`): the
+degrees-mode reading is the `so101_new_calib.urdf` joint angle. The calibration
+is a copy of this follower's LeRobot file, `configs/arm/carma_follower_calibration.json`.
+Copy it again after any recalibration.
+
+It was checked against LeRobot 0.6.1's normalisers on 5000 random encoder
+readings and agreed within 1e-15 rad. This replaces the approximate map in
+`configs/arm_policy/` for sim data, which put ±100 at the URDF limits. The real
+ranges are narrower: shoulder pan spans ±84.7°, not ±110°.
+
+The expert's home elbow (1.57 rad) was past the real elbow's 1.477 rad end, so
+home is now 1.45. Over 40 random scenes every grasp, hover and drop pose stays
+inside the real ranges. The tightest is wrist flex at 94.6 of 100.
+
 **Gripper orientation.** The jaw opens horizontally at wrist-roll zero, as on
 the built follower; the URDF's gripper opens vertically there. The model turns
 `gripper_link` by +90° about the wrist-roll axis to match (2026-12-13). The
