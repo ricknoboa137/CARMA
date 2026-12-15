@@ -158,12 +158,40 @@ and `/carma/arm/joint_states` reports it as `gripper`.
 **Pick scene.** `pick_scene:=true` (with `arm:=true`) puts two low tables
 (0.26 m square, top 0.18 m) 1.08 m ahead of the vehicle origin, 0.15 m either
 side of the centreline: a 30 mm red cube on the right one, a bin on the left.
-Both are inside the simulated arm's reach. Checked on 2026-12-13 with SmolVLA
+They are just out of the arm's reach from the spawn pose: the robot has to stop
+about 0.92 m short of the cube (vehicle origin to cube, along x), as it would
+after driving up to the tables. Checked on 2026-12-13 with SmolVLA
 (`svla_so101_red_cube`) driving the arm from both cameras and the instruction
 "Pick the red cube": the loop ran at about one chunk every two seconds and the
 arm moved, but the cube stayed where it was. The community checkpoint was
 trained on real images, not this scene, so that is expected and says nothing
 about the model; a sim fine-tune is the route.
+
+**Scripted pick expert.** `ros2 run carma_sim pick_expert.py --episodes N --seed S`
+is the demonstrator for that fine-tune. Each episode places the robot 0.915 m
+(±15 mm) short of the cube, ±20 mm sideways and ±0.05 rad in yaw. It places the
+cube ±20 mm along and ±40 mm across the pick table, turned up to ±45°. Then it
+moves hover → descend → close → lift → over the bin → open, and reports whether
+the cube ended in the bin. It knows the cube's true pose and reads the arm's
+kinematics from the same `model.sdf`. The inverse kinematics is damped least
+squares on the grasp point and approach direction, straight down where
+reachable; wrist roll squares the jaws to the cube. Two details of this gripper
+matter:
+
+- The grasp frame sits on the fixed jaw, and the moving jaw opens along its −x.
+  Aimed at the cube centre, the fixed jaw lands on top of the cube. The expert
+  aims it 20 mm to the side, so the cube sits between the jaws.
+- The grasp point is off the wrist-roll axis, so setting the roll moves it. The
+  other joints are solved again with the roll held.
+
+Opened to 0.6 rad, the tips are about 5 cm apart. Measured 2026-12-15, the grasp
+point reached within 3 mm of the cube. Three runs (seeds 1-3) put the cube in the
+bin in 3 of 5, 9 of 10 and 7 of 10 episodes. Every failure was one of two kinds:
+the robot stopped too far away under the earlier fixed stop pose (unreachable,
+skipped), or the cube slipped from the jaws while being carried, which is grip
+physics, not aim. A slower close or 3 mm clearance did worse (4 of 10). Physics
+steps against wall-clock motion, so repeated runs of one seed differ. Recording
+keeps only successful episodes.
 
 **Gripper orientation.** The jaw opens horizontally at wrist-roll zero, as on
 the built follower; the URDF's gripper opens vertically there. The model turns
