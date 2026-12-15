@@ -59,6 +59,14 @@ GRIPPER_OPEN = 0.6
 GRIPPER_CLOSED = -0.15
 # Inside the real follower's calibrated range (arm_units.py: elbow up to 1.477 rad), so
 # every recorded command is one the real arm can reach without clamping.
+FPS = 30  # the checkpoint's dataset rate (configs/arm_policy/svla_so101_red_cube.yaml)
+TASK = "Pick the red cube and put it in the bin"
+# Dataset camera key -> topic. "top" is the head camera's left eye standing in for
+# the dataset's fixed top camera, as in configs/arm_policy; "gripper" the arm's.
+CAMERAS = {
+    "gripper": "/carma/arm/stereo/left/image_raw",
+    "top": "/carma/stereo/left/image_raw",
+}
 HOME = np.array([0.0, -1.57, 1.45, 0.75, 0.0])
 # The tables are past the arm's reach from the spawn pose. The robot stops this far
 # short of the cube (world x, model origin to cube), as it would after driving up:
@@ -258,10 +266,48 @@ def model_pose(name: str) -> tuple[np.ndarray, float]:
     return np.array(nums[-6:-3]), nums[-1]
 
 
+def write_episode(
+    root: Path,
+    seed: int,
+    ep: int,
+    rec: dict[str, list[object]],
+    task: str,
+    result: dict[str, object],
+) -> int:
+    """One episode folder: JPEG frames (each distinct camera image once), and
+    ``data.npz`` with per-sample state, action, time and the frame each sample
+    shows. Joint values are in the real follower's LeRobot units."""
+    import cv2
+
+    folder = root / f"seed{seed:03d}_ep{ep:03d}"
+    folder.mkdir(parents=True, exist_ok=True)
+    index: dict[str, np.ndarray] = {}
+    for key in CAMERAS:
+        frames = rec[f"{key}_frames"]
+        seq_to_file = {}
+        for i, (seq, img) in enumerate(frames):  # type: ignore[misc]
+            cv2.imwrite(str(folder / f"{key}_{i:04d}.jpg"), img, [cv2.IMWRITE_JPEG_QUALITY, 95])
+            seq_to_file[seq] = i
+        index[key] = np.array([seq_to_file[s] for s in rec[f"{key}_seq"]], np.int32)
+    np.savez(
+        folder / "data.npz",
+        state=np.array(rec["state"], np.float32),
+        action=np.array(rec["action"], np.float32),
+        t=np.array(rec["t"], np.float64),
+        gripper_frame=index["gripper"],
+        top_frame=index["top"],
+    )
+    meta = {"task": task, "fps": FPS, **result}
+    (folder / "meta.json").write_text(json.dumps(meta, indent=1) + "\n")
+    return len(rec["t"])
+
+
 def main(argv: list[str]) -> int:
     import rclpy
+    from arm_units import ArmUnits
     from rclpy.node import Node
-    from sensor_msgs.msg import JointState
+    from rclpy.parameter import Parameter
+    from sensor_msgs.msg import Image, JointState
     from std_msgs.msg import Float64
 
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
@@ -275,6 +321,19 @@ def main(argv: list[str]) -> int:
         help="seconds to wait at the grasp pose before closing (debugging)",
     )
     p.add_argument("--out", type=Path, default=None, help="JSON lines of episode results")
+    p.add_argument(
+        "--record",
+        type=Path,
+        default=None,
+        help="write each successful episode here (frames, joints, actions) for the dataset",
+    )
+    p.add_argument(
+        "--calibration",
+        type=Path,
+        default=None,
+        help="LeRobot follower calibration; recorded joints are in its units",
+    )
+    p.add_argument("--task", default=TASK)
     a = p.parse_args(argv)
 
     sdf = a.sdf
@@ -286,7 +345,22 @@ def main(argv: list[str]) -> int:
     rng = np.random.default_rng(a.seed)
 
     rclpy.init()
-    node = Node("carma_pick_expert")
+    node = Node("carma_pick_expert", parameter_overrides=[Parameter("use_sim_time", value=True)])
+    images: dict[str, np.ndarray] = {}
+    image_seq: dict[str, int] = {"gripper": 0, "top": 0}
+
+    def on_image(key: str) -> object:
+        def cb(msg: Image) -> None:
+            a_img = np.frombuffer(msg.data, np.uint8).reshape(msg.height, msg.width, -1)
+            if msg.encoding == "rgb8":
+                a_img = a_img[:, :, ::-1]
+            images[key] = a_img.copy()
+            image_seq[key] += 1
+
+        return cb
+
+    for key, topic in CAMERAS.items():
+        node.create_subscription(Image, topic, on_image(key), 2)
     pubs = {
         j: node.create_publisher(Float64, f"/carma/arm/{j}/cmd_pos", 10)
         for j in (*ARM_JOINTS, "gripper")
@@ -301,31 +375,69 @@ def main(argv: list[str]) -> int:
     while len(state) < 6:
         rclpy.spin_once(node, timeout_sec=0.5)
 
+    units = ArmUnits.from_calibration(a.calibration) if a.calibration else None
+    if a.record is not None and units is None:
+        p.error("--record needs --calibration, so joints are recorded in the real arm's units")
+    last_cmd = np.zeros(6)
+    rec: dict[str, list[object]] | None = None
+    next_sample = [0.0]
+
     def joints() -> np.ndarray:
         return np.array([state[j] for j in ARM_JOINTS])
 
+    def now() -> float:
+        return node.get_clock().now().nanoseconds * 1e-9
+
+    def sample() -> None:
+        """At each 1/FPS of sim time while recording: state, action and both frames."""
+        if rec is None or now() < next_sample[0]:
+            return
+        assert units is not None
+        next_sample[0] += 1.0 / FPS
+        q6 = np.append(joints(), state["gripper"])
+        rec["state"].append(units.to_real(q6))
+        rec["action"].append(units.to_real(last_cmd))
+        rec["t"].append(now())
+        for key in CAMERAS:
+            rec[f"{key}_seq"].append(image_seq[key])
+            if not rec[f"{key}_frames"] or rec[f"{key}_frames"][-1][0] != image_seq[key]:
+                rec[f"{key}_frames"].append((image_seq[key], images[key]))
+
+    def tick() -> None:
+        rclpy.spin_once(node, timeout_sec=0.005)
+        sample()
+
+    def wait(seconds: float) -> None:
+        """Wait in simulated time."""
+        t0 = now()
+        while now() - t0 < seconds:
+            tick()
+
     def command(q: np.ndarray, grip: float) -> None:
+        last_cmd[:5] = q
+        last_cmd[5] = grip
         for j, v in zip(ARM_JOINTS, q, strict=True):
             pubs[j].publish(Float64(data=float(v)))
         pubs["gripper"].publish(Float64(data=float(grip)))
 
     def move(q_goal: np.ndarray, grip: float, speed: float = 0.8, settle: float = 4.0) -> None:
-        """Joint-space line at ``speed`` rad/s (wall clock), then wait to settle."""
+        """Joint-space line at ``speed`` rad/s of simulated time, then wait to settle."""
         q_start = joints()
         g_start = state["gripper"]
         span = max(float(np.max(np.abs(q_goal - q_start))), abs(grip - g_start))
         n = max(2, int(span / speed / 0.05))
         for k in range(1, n + 1):
             command(q_start + (q_goal - q_start) * k / n, g_start + (grip - g_start) * k / n)
-            t = time.monotonic()
-            while time.monotonic() - t < 0.05:
-                rclpy.spin_once(node, timeout_sec=0.01)
-        t = time.monotonic()
-        while time.monotonic() - t < settle:
+            wait(0.05)
+        t0 = now()
+        while now() - t0 < settle:
             command(q_goal, grip)
-            rclpy.spin_once(node, timeout_sec=0.05)
-            if np.max(np.abs(joints() - q_goal)) < 0.02 and time.monotonic() - t > 0.5:
+            tick()
+            if np.max(np.abs(joints() - q_goal)) < 0.02 and now() - t0 > 0.5:
                 break
+
+    while now() == 0.0 or len(images) < len(CAMERAS):
+        rclpy.spin_once(node, timeout_sec=0.1)
 
     fwd = np.array([1.0, 0.0, 0.0])
     successes = 0
@@ -342,7 +454,7 @@ def main(argv: list[str]) -> int:
         )
         move(HOME, GRIPPER_OPEN)
         set_model_pose("carma_ugv", (stop.x, stop.y, ROBOT_Z), stop.yaw)
-        time.sleep(1.5)
+        wait(1.5)
         robot_xyz, robot_yaw = model_pose("carma_ugv")
         c, s = math.cos(robot_yaw), math.sin(robot_yaw)
         r_world_robot = np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]])
@@ -354,7 +466,7 @@ def main(argv: list[str]) -> int:
             return r.T @ (p_world - o)
 
         set_model_pose("red_cube", (cube.x, cube.y, TABLE_TOP_Z + CUBE_SIZE / 2 + 0.002), cube.yaw)
-        time.sleep(1.0)
+        wait(1.0)
         cube_xyz, cube_yaw = model_pose("red_cube")
         jaw_yaw = cube_yaw - robot_yaw
         grasp_pt = to_arm(cube_xyz + np.array([0.0, 0.0, GRASP_ABOVE_CENTRE]))
@@ -387,6 +499,20 @@ def main(argv: list[str]) -> int:
             result["outcome"] = "unreachable"
         else:
             q_lift = q_hover.copy()
+            if a.record is not None:
+                rec = {
+                    k: []
+                    for k in (
+                        "state",
+                        "action",
+                        "t",
+                        "gripper_seq",
+                        "top_seq",
+                        "gripper_frames",
+                        "top_frames",
+                    )
+                }
+                next_sample[0] = now()
             move(q_hover, GRIPPER_OPEN)
             move(q_grasp, GRIPPER_OPEN, speed=0.4)
             q_now = joints()
@@ -399,11 +525,14 @@ def main(argv: list[str]) -> int:
                 move(q_grasp, GRIPPER_OPEN, settle=a.hold_at_grasp)
             move(q_grasp, GRIPPER_CLOSED, speed=5.0, settle=2.0)
             move(q_lift, GRIPPER_CLOSED, speed=0.4)
-            lifted = model_pose("red_cube")[0][2] > TABLE_TOP_Z + CUBE_SIZE / 2 + 0.03
             move(q_bin, GRIPPER_CLOSED, speed=0.5)
             move(q_bin, GRIPPER_OPEN, settle=2.0)
-            time.sleep(1.5)
+            wait(1.0)
+            recorded, rec = rec, None  # stop recording before the blocking pose query
             end, _ = model_pose("red_cube")
+            lifted = end[2] > TABLE_TOP_Z + CUBE_SIZE / 2 + 0.003 or bool(
+                np.linalg.norm(end[:2] - cube_xyz[:2]) > 0.05
+            )
             in_bin = bool(
                 np.all(np.abs(end[:2] - BIN_XY) < BIN_INNER_HALF)
                 and end[2] < TABLE_TOP_Z + BIN_WALL_Z
@@ -414,6 +543,8 @@ def main(argv: list[str]) -> int:
                 outcome="success" if in_bin else "fail",
             )
             successes += int(in_bin)
+            if in_bin and recorded is not None:
+                result["frames"] = write_episode(a.record, a.seed, ep, recorded, a.task, result)
         print(json.dumps(result), flush=True)
         if a.out is not None:
             with a.out.open("a") as f:

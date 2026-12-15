@@ -213,6 +213,30 @@ The expert's home elbow (1.57 rad) was past the real elbow's 1.477 rad end, so
 home is now 1.45. Over 40 random scenes every grasp, hover and drop pose stays
 inside the real ranges. The tightest is wrist flex at 94.6 of 100.
 
+**Recording the sim dataset.** `pick_expert.py --record DIR --calibration
+configs/arm/carma_follower_calibration.json` keeps every successful episode. It
+saves 30 fps of simulated time, the rate of the red-cube checkpoints:
+
+- the measured and commanded joints in the real follower's units;
+- each distinct frame of both cameras as JPEG, with the index of the frame each
+  sample shows.
+
+The expert moves on simulated time, so recorded motion has the same speed
+whatever the real-time factor. A blocking pose query is never inside a
+recorded stretch. `training/build_pick_dataset.py` (carma-train) turns the
+folders into a LeRobot dataset with the checkpoints' features: `gripper` and
+`top` images at 480 x 640, a 6-joint state and action, and the task text.
+Images are stored as video, about 4.6 MB per 28 s episode.
+
+Known limits:
+
+- **Each image spans two samples.** The cameras render at 15 Hz, so frames
+  repeat at 30 fps.
+- **The head camera is a poor `top`.** It is pitched for driving and never sees
+  the tables 0.4 m below it, so only the gripper camera shows the cube.
+- **A few samples share a timestamp.** Where the sim clock jumps by more than
+  1/30 s, samples repeat at one stamp: 15 of 853 in the test episode.
+
 **Gripper orientation.** The jaw opens horizontally at wrist-roll zero, as on
 the built follower; the URDF's gripper opens vertically there. The model turns
 `gripper_link` by +90° about the wrist-roll axis to match (2026-12-13). The
