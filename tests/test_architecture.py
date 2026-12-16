@@ -37,6 +37,20 @@ FORBIDDEN: dict[str, set[str]] = {
     "arbiter": {"runtime", "cli"},
     "runtime": {"cli"},
     "metrics": {"runtime", "cli", "arbiter", "memory", "backbone", "sim", "operator"},
+    # Robot geometry, usable by everything: it depends on nothing but types and numpy.
+    "kinematics": {
+        "perception",
+        "memory",
+        "backbone",
+        "operator",
+        "sim",
+        "arbiter",
+        "runtime",
+        "metrics",
+        "cli",
+        "config",
+        "registry",
+    },
 }
 
 

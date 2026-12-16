@@ -560,6 +560,8 @@ only travel in the directions shown in `AGENTS.md` section 3;
 | `types/protocols.py` | The interfaces every swappable part must satisfy: `NavigationBackbone`, `Embedder`, `Store`, `Retriever`, `HygienePolicy`, `CostModel`, `Arbiter`, `OperatorInterface`, `SceneAnalyzer`, `SimAdapter` | New implementations plug in without touching the rest |
 | `types/errors.py` | `CarmaError` and its subclasses | Failures are raised as typed errors, never returned as `None` |
 | `types/__init__.py` | Re-exports the above | Short import paths |
+| `kinematics/so101.py` | SO-101 forward kinematics, and inverse kinematics for a gripper-down grasp at (x, y, z), in the built follower's joint convention | Gripper-position actions (NTUST's format) for our arm; a leaf any package may import (`docs/kinematics.md`) |
+| `kinematics/platform.py` | The arm's mount on the vehicle (CAD Rev M and the Gazebo body), world-to-arm transforms, where to park for a grasp, and the Ackermann drive model | Whole-robot kinematics: a world point to arm joints, a path to steering |
 | `arbiter/cost_model.py` | Prices ACT, RETRIEVE and ASK in one currency: expected extra traverse time, in seconds | **The scientific core.** Makes operator attention comparable with retrieval time and with the risk of acting wrongly |
 | `arbiter/policies.py` | The four arbiters behind the five conditions: `always_act`, `always_retrieve`, `uncertainty_ask`, `cost_aware` | What makes one experimental condition differ from another |
 | `arbiter/__init__.py` | Package docstring | The only package allowed to see both memory and backbone |
@@ -667,6 +669,7 @@ All tests run offline, with no GPU and no simulator, in well under a minute.
 | `policy_server.py` | Serves a policy over HTTP: `echo` for navigation, `smolvla` or `xvla` for the arm | The other end of `backbone/remote.py` and of `carma_vla` |
 | `arm_policy.py` | Loads SmolVLA or X-VLA through LeRobot from a spec in `configs/arm_policy/` and answers with arm chunks | The model behind `--policy smolvla` / `xvla`; torch-free parts are unit-tested |
 | `run_real_arm.py` | Runs SmolVLA or X-VLA on the real follower: dry run with the torque off by default, `--execute` to move, step and joint limits, return to the start pose, a log of every command | The path from a trained model to the physical arm; its safety logic is unit-tested without hardware |
+| `kinematics_study.py` | Maps where the SO-101 can grasp facing down, at the platform's ground level, a bench and other heights | The workspace numbers in `docs/kinematics.md`, reproducible |
 | `benchmark_arm_policies.py` | Feeds recorded SO-101 episodes to every arm policy server and scores their chunks | The SmolVLA-against-X-VLA comparison |
 | `stereo_depth.py` | Live depth preview and point cloud from the stereo camera | Shows the depth the robot will see |
 | `calibrate_stereo.py` | Fits the depth calibration from tape-measured distances | Produces `config/stereo_3dusb.json` |

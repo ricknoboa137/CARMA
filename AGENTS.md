@@ -81,6 +81,7 @@ perception   memory      backbone    operator     sim
 | Package | Owns | Must not import |
 |---|---|---|
 | `carma.types` | Dataclasses and Protocols shared by everything | any other `carma.*` |
+| `carma.kinematics` | Robot geometry: SO-101 forward/inverse kinematics, the platform's arm mount and drive model; a leaf beside `types`, usable by every package | any other `carma.*` except `types` |
 | `carma.perception` | OpenCV feature extraction, traversability cues, scene analyzers | `arbiter`, `runtime` |
 | `carma.memory` | Entry store, embedding, retrieval, hygiene | `arbiter`, `runtime`, `backbone` |
 | `carma.backbone` | VLA navigation policies and their uncertainty | `arbiter`, `runtime`, `memory` |

@@ -38,5 +38,9 @@ class AnalyzerError(CarmaError):
     """A scene analyzer could not be loaded or could not process an image."""
 
 
+class KinematicsError(CarmaError):
+    """A pose cannot be reached, or a kinematic quantity is out of its valid range."""
+
+
 class DeterminismError(CarmaError):
     """A component behaved non-deterministically under a fixed seed."""
