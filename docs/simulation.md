@@ -43,6 +43,16 @@ reasons that have nothing to do with arbitration.
 The SO-101 arm can ride on the front (`arm:=true`, off by default). It is not
 part of any experimental condition; see `docs/arm.md`.
 
+The pick-transport-place task has its own layout (`tables:=true`, off by
+default): table A with a 40 mm red box on a grey mat just ahead of the start
+pose, inside the arm's pick zone (top at 0.25 m, x = 0.95-1.35 m), and table B
+with a white place target 1.2 m past the end of the rows. No experiment uses it
+yet, and with it off every world expands exactly as before. With both options:
+
+```bash
+ros2 launch carma_sim row_crop.launch.py arm:=true tables:=true
+```
+
 Two things about it are load-bearing for the research design:
 
 **Crop stage is a world argument, not a forked file.** The drift study runs the
