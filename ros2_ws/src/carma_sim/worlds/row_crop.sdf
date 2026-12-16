@@ -40,6 +40,7 @@
   <xacro:arg name="row_length" default="24.0"/>
   <xacro:arg name="obstacles" default="true"/>
   <xacro:arg name="arm" default="false"/>
+  <xacro:arg name="tables" default="false"/>
 
   <xacro:property name="stage" value="$(arg stage)"/>
   <xacro:property name="rows" value="$(arg rows)"/>
@@ -47,6 +48,7 @@
   <xacro:property name="row_length" value="$(arg row_length)"/>
   <xacro:property name="obstacles" value="$(arg obstacles)"/>
   <xacro:property name="arm" value="$(arg arm)"/>
+  <xacro:property name="tables" value="$(arg tables)"/>
 
   <!--
     Crop canopy as a function of phenological stage. Heights and widths are
@@ -250,6 +252,108 @@
             <material>
               <ambient>0.25 0.22 0.15 1</ambient>
               <diffuse>0.52 0.45 0.30 1</diffuse>
+            </material>
+          </visual>
+        </link>
+      </model>
+    </xacro:if>
+
+    <!--
+      Transport task (tables:=true): pick the red box from table A, drive the
+      y = 0 alley, place the box on the target marker on table B. The default
+      is false, so every recorded world expands exactly as before; no
+      experiment uses this layout yet.
+
+      Table A stands just ahead of the start pose so the box is in the arm's
+      pick zone: the arm's base is 0.77 m ahead of base_link and reaches
+      0.41 m, and docs/arm.md gives 0.2-0.4 m above ground as reachable ahead,
+      hence a 0.25 m table top at x = 0.95-1.35. Table B stands 1.2 m past the
+      end of the rows. The box is 40 mm, like the cube in the arm's training
+      data; the grey mat on table A matches that data's workspace.
+    -->
+    <xacro:if value="${tables}">
+      <xacro:property name="table_h" value="0.25"/>
+      <xacro:property name="table_b_x" value="${field_x0 + row_length + 1.2}"/>
+      <xacro:macro name="task_table" params="name x">
+        <model name="${name}">
+          <static>true</static>
+          <pose>${x} 0 0 0 0 0</pose>
+          <link name="link">
+            <collision name="top_collision">
+              <pose>0 0 ${table_h - 0.015} 0 0 0</pose>
+              <geometry><box><size>0.40 0.50 0.03</size></box></geometry>
+            </collision>
+            <visual name="top">
+              <pose>0 0 ${table_h - 0.015} 0 0 0</pose>
+              <geometry><box><size>0.40 0.50 0.03</size></box></geometry>
+              <material>
+                <ambient>0.45 0.45 0.43 1</ambient>
+                <diffuse>0.92 0.92 0.90 1</diffuse>
+              </material>
+            </visual>
+            <collision name="base_collision">
+              <pose>0 0 ${(table_h - 0.03) / 2} 0 0 0</pose>
+              <geometry><box><size>0.34 0.44 ${table_h - 0.03}</size></box></geometry>
+            </collision>
+            <visual name="base">
+              <pose>0 0 ${(table_h - 0.03) / 2} 0 0 0</pose>
+              <geometry><box><size>0.34 0.44 ${table_h - 0.03}</size></box></geometry>
+              <material>
+                <ambient>0.20 0.18 0.16 1</ambient>
+                <diffuse>0.40 0.36 0.32 1</diffuse>
+              </material>
+            </visual>
+            <visual name="mat">
+              <pose>0 0 ${table_h + 0.001} 0 0 0</pose>
+              <geometry><box><size>0.30 0.36 0.002</size></box></geometry>
+              <material>
+                <ambient>0.20 0.20 0.20 1</ambient>
+                <diffuse>0.42 0.42 0.42 1</diffuse>
+              </material>
+            </visual>
+          </link>
+        </model>
+      </xacro:macro>
+
+      <xacro:task_table name="table_a" x="1.15"/>
+      <xacro:task_table name="table_b" x="${table_b_x}"/>
+
+      <!-- Where the box belongs on table B: a thin white square on the mat. -->
+      <model name="place_target">
+        <static>true</static>
+        <pose>${table_b_x} 0.08 ${table_h + 0.003} 0 0 0</pose>
+        <link name="link">
+          <visual name="visual">
+            <geometry><box><size>0.07 0.07 0.002</size></box></geometry>
+            <material>
+              <ambient>0.9 0.9 0.9 1</ambient>
+              <diffuse>1 1 1 1</diffuse>
+            </material>
+          </visual>
+        </link>
+      </model>
+
+      <model name="red_box">
+        <pose>1.05 0 ${table_h + 0.02 + 0.002} 0 0 0</pose>
+        <link name="link">
+          <inertial>
+            <mass>0.03</mass>
+            <inertia>
+              <ixx>8e-6</ixx><iyy>8e-6</iyy><izz>8e-6</izz>
+              <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz>
+            </inertia>
+          </inertial>
+          <collision name="collision">
+            <geometry><box><size>0.04 0.04 0.04</size></box></geometry>
+            <surface>
+              <friction><ode><mu>1.0</mu><mu2>1.0</mu2></ode></friction>
+            </surface>
+          </collision>
+          <visual name="visual">
+            <geometry><box><size>0.04 0.04 0.04</size></box></geometry>
+            <material>
+              <ambient>0.5 0.02 0.02 1</ambient>
+              <diffuse>0.85 0.05 0.05 1</diffuse>
             </material>
           </visual>
         </link>
